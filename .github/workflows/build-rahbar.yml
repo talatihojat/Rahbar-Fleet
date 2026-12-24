@@ -1,0 +1,67 @@
+name: Build Rahbar APK and Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Rahbar-GitHub-Complete-Package.zip'
+      - '.github/workflows/build-rahbar.yml'
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [fleet, drivers]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Rahbar source package
+        run: unzip -o Rahbar-GitHub-Complete-Package.zip -d .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install dependencies
+        working-directory: apps/${{ matrix.app }}
+        run: npm install
+      - name: Generate Android project
+        working-directory: apps/${{ matrix.app }}
+        run: npx cap add android
+      - name: Sync web assets
+        working-directory: apps/${{ matrix.app }}
+        run: npx cap sync android
+      - name: Build debug APK
+        working-directory: apps/${{ matrix.app }}/android
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rahbar-${{ matrix.app }}-APK
+          path: apps/${{ matrix.app }}/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        app: [fleet, drivers]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Rahbar source package
+        shell: pwsh
+        run: Expand-Archive -LiteralPath Rahbar-GitHub-Complete-Package.zip -DestinationPath . -Force
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        working-directory: apps/${{ matrix.app }}
+        run: npm install
+      - name: Build Windows installer
+        working-directory: apps/${{ matrix.app }}
+        run: npm run desktop:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rahbar-${{ matrix.app }}-Windows-EXE
+          path: apps/${{ matrix.app }}/dist/*.exe
+          if-no-files-found: error
