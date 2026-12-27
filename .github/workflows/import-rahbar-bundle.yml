@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   import:
-    name: Import source files into main
+    name: Import source and apply official icons
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,46 +28,21 @@ jobs:
           cat Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03 > /tmp/Rahbar-Import-Bundle.zip
           unzip -t /tmp/Rahbar-Import-Bundle.zip
 
-      - name: Inspect official icon archive
+      - name: Verify and extract official icon archive
         shell: bash
         run: |
           set -euo pipefail
           ICON_ZIP="Rahbar_GitHub_Complete_Icons_Exact.zip"
-          if [ ! -s "$ICON_ZIP" ]; then
-            echo "ERROR: Official icon archive not found at repository root: $ICON_ZIP"
-            echo "Root files:"
-            ls -lah
-            exit 1
-          fi
-
-          echo "=== Official icon archive file ==="
-          ls -lh "$ICON_ZIP"
-
-          echo "=== ZIP integrity test ==="
+          test -s "$ICON_ZIP"
           unzip -t "$ICON_ZIP"
-
-          echo "=== Complete archive file list ==="
-          unzip -l "$ICON_ZIP"
-
           mkdir -p /tmp/rahbar-icons
           unzip -oq "$ICON_ZIP" -d /tmp/rahbar-icons
-
-          echo "=== Extracted files ==="
-          find /tmp/rahbar-icons -type f -print | sort
-
-          echo "=== Image dimensions and formats ==="
-          while IFS= read -r -d '' file; do
-            file "$file"
-            if command -v identify >/dev/null 2>&1; then
-              identify "$file" 2>/dev/null || true
-            fi
-          done < <(find /tmp/rahbar-icons -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.ico' \) -print0)
-
-          echo "=== README / instruction files ==="
-          while IFS= read -r -d '' file; do
-            echo "--- $file ---"
-            sed -n '1,240p' "$file"
-          done < <(find /tmp/rahbar-icons -type f \( -iname 'readme' -o -iname 'readme.*' -o -iname '*.txt' \) -print0)
+          ICON_ROOT="/tmp/rahbar-icons/Rahbar_GitHub_Complete"
+          for app in fleet drivers; do
+            test -s "$ICON_ROOT/apps/$app/assets/icon.png"
+            test -s "$ICON_ROOT/apps/$app/assets/icon.ico"
+          done
+          echo "Both official icon pairs verified."
 
       - name: Extract bundle and detect project root
         shell: bash
@@ -76,56 +51,88 @@ jobs:
           mkdir -p /tmp/rahbar-source
           unzip -q /tmp/Rahbar-Import-Bundle.zip -d /tmp/rahbar-source
 
-          echo "Archive top-level contents:"
-          find /tmp/rahbar-source -mindepth 1 -maxdepth 3 -print | sort | head -300
-
           SETTINGS_FILE="$(find /tmp/rahbar-source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: No Gradle settings file found in the extracted bundle."
-            echo "Extracted files:"
-            find /tmp/rahbar-source -maxdepth 7 -type f -print | sort | head -500
-            exit 1
-          fi
-
+          test -n "$SETTINGS_FILE"
           PROJECT_ROOT="$(dirname "$SETTINGS_FILE")"
-          echo "Detected Android project root: $PROJECT_ROOT"
 
           for required in android/fleet android/drivers windows/fleet windows/drivers; do
-            if [ ! -d "$PROJECT_ROOT/$required" ]; then
-              echo "ERROR: Required directory missing: $PROJECT_ROOT/$required"
-              echo "Project root tree:"
-              find "$PROJECT_ROOT" -maxdepth 5 -print | sort | head -500
-              exit 1
-            fi
+            test -d "$PROJECT_ROOT/$required"
           done
 
           cp -a "$PROJECT_ROOT"/. "$GITHUB_WORKSPACE"/
-
           test -s settings.gradle || test -s settings.gradle.kts
           test -d android/fleet
           test -d android/drivers
           test -d windows/fleet
           test -d windows/drivers
+          echo "Current project source imported."
 
-          echo "Import validation passed."
-          echo "Root files:"
-          ls -la
+      - name: Apply only official icons to current projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          ICON_ROOT="/tmp/rahbar-icons/Rahbar_GitHub_Complete"
 
-      - name: Commit imported source into main
+          for app in fleet drivers; do
+            # Android: use only the official PNG and add the launcher icon reference.
+            mkdir -p "android/$app/src/main/res/mipmap"
+            cp "$ICON_ROOT/apps/$app/assets/icon.png" \
+              "android/$app/src/main/res/mipmap/rahbar_icon.png"
+
+            MANIFEST="android/$app/src/main/AndroidManifest.xml"
+            python3 - "$MANIFEST" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text(encoding="utf-8")
+          if 'android:icon=' not in s:
+              s = s.replace(
+                  '<application ',
+                  '<application android:icon="@mipmap/rahbar_icon" android:roundIcon="@mipmap/rahbar_icon" ',
+                  1
+              )
+          else:
+              if 'android:roundIcon=' not in s:
+                  s = s.replace(
+                      'android:icon="@mipmap/rahbar_icon"',
+                      'android:icon="@mipmap/rahbar_icon" android:roundIcon="@mipmap/rahbar_icon"',
+                      1
+                  )
+          p.write_text(s, encoding="utf-8")
+          PY
+
+            # Windows: use only the official ICO. Do not copy any app source from the icon ZIP.
+            mkdir -p "windows/$app/build"
+            cp "$ICON_ROOT/apps/$app/assets/icon.ico" "windows/$app/build/icon.ico"
+            python3 - "$app" <<'PY'
+          import json, pathlib, sys
+          app = sys.argv[1]
+          p = pathlib.Path("windows") / app / "package.json"
+          data = json.loads(p.read_text(encoding="utf-8"))
+          build = data.setdefault("build", {})
+          dirs = build.setdefault("directories", {})
+          dirs["buildResources"] = "build"
+          win = build.setdefault("win", {})
+          win["icon"] = "build/icon.ico"
+          # One installer EXE per application; avoid an extra portable EXE.
+          win["target"] = ["nsis"]
+          p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          done
+
+          echo "Official Fleet and Drivers icons applied."
+          git status --short
+
+      - name: Commit imported source and icon settings
         shell: bash
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # Import application source only. Keep the existing repository workflows
-          # untouched because this GitHub token does not have workflow permission.
           git add -A -- . ':!.github/workflows'
-
           if git diff --cached --quiet; then
             echo "No source changes to commit."
           else
-            git commit -m "Import Rahbar Android and Windows source projects"
+            git commit -m "Apply official Rahbar app icons"
             git push origin HEAD:main
           fi
 
@@ -157,18 +164,23 @@ jobs:
           grep -q 'vosk-android' android/drivers/build.gradle
       - name: Build Fleet and Drivers APKs
         run: gradle :fleet:assembleDebug :drivers:assembleDebug
-      - name: Upload Android APKs
+      - name: Upload Fleet APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rahbar-Android-APKs
-          path: |
-            android/fleet/build/outputs/apk/debug/*.apk
-            android/drivers/build/outputs/apk/debug/*.apk
+          name: Rahbar-Fleet-APK
+          path: android/fleet/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Drivers APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rahbar-Drivers-APK
+          path: android/drivers/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
   windows:
-    name: Build Windows EXEs - ${{ matrix.app }}
+    name: Build Windows EXE - ${{ matrix.app }}
     needs: import
     runs-on: windows-latest
     strategy:
@@ -187,13 +199,22 @@ jobs:
       - name: Install dependencies
         working-directory: windows/${{ matrix.app }}
         run: npm install
-      - name: Build installer and portable EXE
+      - name: Build installer EXE
         working-directory: windows/${{ matrix.app }}
         run: npm run dist
-      - name: Upload Windows outputs
+      - name: Verify exactly one installer EXE
+        shell: pwsh
+        working-directory: windows/${{ matrix.app }}
+        run: |
+          $files = Get-ChildItem -Path dist -Filter *.exe -File
+          if ($files.Count -ne 1) {
+            Write-Error "Expected exactly one installer EXE, found $($files.Count)"
+          }
+          $files | ForEach-Object { Write-Host $_.FullName }
+      - name: Upload Windows EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Rahbar-Windows-${{ matrix.app }}
-          path: windows/${{ matrix.app }}/dist/*
+          name: Rahbar-Windows-${{ matrix.app }}-EXE
+          path: windows/${{ matrix.app }}/dist/*.exe
           if-no-files-found: error
           retention-days: 14
