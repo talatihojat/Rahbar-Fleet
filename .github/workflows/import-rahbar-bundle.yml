@@ -28,45 +28,47 @@ jobs:
           cat Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03 > /tmp/Rahbar-Import-Bundle.zip
           unzip -t /tmp/Rahbar-Import-Bundle.zip
 
-      - name: Extract archives and detect project root
+      - name: Extract bundle and detect project root
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/rahbar-outer /tmp/rahbar-source
-          unzip -q /tmp/Rahbar-Import-Bundle.zip -d /tmp/rahbar-outer
-          INNER_ZIP="$(find /tmp/rahbar-outer -type f -name 'Rahbar-Import-Bundle.zip' -print -quit)"
-          if [ -z "$INNER_ZIP" ]; then
-            echo "ERROR: Inner Rahbar-Import-Bundle.zip was not found. Outer archive contents:"
-            find /tmp/rahbar-outer -maxdepth 4 -type f -print | sort
-            exit 1
-          fi
-          echo "Inner archive: $INNER_ZIP"
-          unzip -t "$INNER_ZIP"
-          unzip -q "$INNER_ZIP" -d /tmp/rahbar-source
-          echo "Files extracted from inner archive:"
-          find /tmp/rahbar-source -maxdepth 5 -type f \( -name settings.gradle -o -name build.gradle -o -name package.json \) -print | sort
-          SETTINGS_FILE="$(find /tmp/rahbar-source -type f -name settings.gradle -print -quit)"
+          mkdir -p /tmp/rahbar-source
+          unzip -q /tmp/Rahbar-Import-Bundle.zip -d /tmp/rahbar-source
+
+          echo "Archive top-level contents:"
+          find /tmp/rahbar-source -mindepth 1 -maxdepth 3 -print | sort | head -300
+
+          SETTINGS_FILE="$(find /tmp/rahbar-source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle was not found. Extracted archive tree:"
-            find /tmp/rahbar-source -maxdepth 5 -print | sort | head -300
+            echo "ERROR: No Gradle settings file found in the extracted bundle."
+            echo "Extracted files:"
+            find /tmp/rahbar-source -maxdepth 7 -type f -print | sort | head -500
             exit 1
           fi
+
           PROJECT_ROOT="$(dirname "$SETTINGS_FILE")"
-          echo "Detected project root: $PROJECT_ROOT"
+          echo "Detected Android project root: $PROJECT_ROOT"
+
           for required in android/fleet android/drivers windows/fleet windows/drivers; do
             if [ ! -d "$PROJECT_ROOT/$required" ]; then
               echo "ERROR: Required directory missing: $PROJECT_ROOT/$required"
-              echo "Project root contents:"
-              find "$PROJECT_ROOT" -maxdepth 4 -print | sort | head -300
+              echo "Project root tree:"
+              find "$PROJECT_ROOT" -maxdepth 5 -print | sort | head -500
               exit 1
             fi
           done
-          cp -a "$PROJECT_ROOT"/. .
-          test -s settings.gradle
+
+          cp -a "$PROJECT_ROOT"/. "$GITHUB_WORKSPACE"/
+
+          test -s settings.gradle || test -s settings.gradle.kts
           test -d android/fleet
           test -d android/drivers
           test -d windows/fleet
           test -d windows/drivers
+
+          echo "Import validation passed."
+          echo "Root files:"
+          ls -la
 
       - name: Commit imported source into main
         shell: bash
@@ -74,7 +76,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add android windows gradle.properties settings.gradle build.gradle Rahbar_Drivers.html Rahbar_Fleet_Universal_Modern_Fix.html .github/workflows/build-android.yml .github/workflows/build-windows.yml README_RAHBAR_FA.md README_24_Missions_Holiday_Weekday_Fix.txt
+          git add -A
           if git diff --cached --quiet; then
             echo "No source changes to commit."
           else
