@@ -1092,7 +1092,7 @@ async function saveBlobToUserLocation(blob,filename){
  if(window.AndroidFile&&typeof AndroidFile.saveBase64==='function'){
   try{const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(reader.error||new Error('خواندن فایل ناموفق بود'));reader.readAsDataURL(blob)});
    if(!dataUrl.includes(','))throw new Error('تبدیل فایل به داده قابل ذخیره ناموفق بود');
-   AndroidFile.saveBase64(String(filename||'missions.json'),dataUrl);return true;
+   return await new Promise(resolve=>{const timer=setTimeout(()=>resolve(false),120000);window.onAndroidFileSaved=result=>{clearTimeout(timer);resolve(!!result?.success)};AndroidFile.saveBase64(String(filename||'missions.json'),dataUrl)});
   }catch(err){console.error('Android file bridge failed',err);alert('ارسال فایل به بخش ذخیره اندروید ناموفق بود: '+(err?.message||err));return false}
  }
  if(window.showSaveFilePicker){try{const handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'فایل پشتیبان راهبر',accept:{'application/vnd.rahbar+json':['.rahbar','.json']}}]});const writable=await handle.createWritable();await writable.write(blob);await writable.close();return true}catch(err){if(err&&err.name==='AbortError')return false;console.warn('Save picker unavailable; using browser download.',err)}}
