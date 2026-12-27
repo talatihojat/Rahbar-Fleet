@@ -14,7 +14,8 @@
     "appId": "com.rahbar.fleet",
     "productName": "Rahbar Fleet",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build"
     },
     "files": [
       "main.cjs",
@@ -22,9 +23,9 @@
     ],
     "win": {
       "target": [
-        "nsis",
-        "portable"
-      ]
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
