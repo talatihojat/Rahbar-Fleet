@@ -28,6 +28,47 @@ jobs:
           cat Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03 > /tmp/Rahbar-Import-Bundle.zip
           unzip -t /tmp/Rahbar-Import-Bundle.zip
 
+      - name: Inspect official icon archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ICON_ZIP="Rahbar_GitHub_Complete_Icons_Exact.zip"
+          if [ ! -s "$ICON_ZIP" ]; then
+            echo "ERROR: Official icon archive not found at repository root: $ICON_ZIP"
+            echo "Root files:"
+            ls -lah
+            exit 1
+          fi
+
+          echo "=== Official icon archive file ==="
+          ls -lh "$ICON_ZIP"
+
+          echo "=== ZIP integrity test ==="
+          unzip -t "$ICON_ZIP"
+
+          echo "=== Complete archive file list ==="
+          unzip -l "$ICON_ZIP"
+
+          mkdir -p /tmp/rahbar-icons
+          unzip -oq "$ICON_ZIP" -d /tmp/rahbar-icons
+
+          echo "=== Extracted files ==="
+          find /tmp/rahbar-icons -type f -print | sort
+
+          echo "=== Image dimensions and formats ==="
+          while IFS= read -r -d '' file; do
+            file "$file"
+            if command -v identify >/dev/null 2>&1; then
+              identify "$file" 2>/dev/null || true
+            fi
+          done < <(find /tmp/rahbar-icons -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.ico' \) -print0)
+
+          echo "=== README / instruction files ==="
+          while IFS= read -r -d '' file; do
+            echo "--- $file ---"
+            sed -n '1,240p' "$file"
+          done < <(find /tmp/rahbar-icons -type f \( -iname 'readme' -o -iname 'readme.*' -o -iname '*.txt' \) -print0)
+
       - name: Extract bundle and detect project root
         shell: bash
         run: |
