@@ -1,45 +1,101 @@
-name: Reassemble and verify Rahbar bundle
+name: Import Rahbar bundle and build apps
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  reassemble:
+  import:
+    name: Import source files into main
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Check all three parts exist
-        shell: bash
-        run: |
-          set -euo pipefail
-          for f in Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03; do
-            test -s "$f"
-            ls -lh "$f"
-          done
-
-      - name: Reassemble ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          cat Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03 > Rahbar-Import-Bundle.zip
-          ls -lh Rahbar-Import-Bundle.zip
-
-      - name: Verify ZIP integrity and show package structure
-        shell: bash
-        run: |
-          set -euo pipefail
-          unzip -t Rahbar-Import-Bundle.zip
-          echo "----- PACKAGE FILE LIST -----"
-          unzip -l Rahbar-Import-Bundle.zip | head -n 160
-
-      - name: Save reconstructed source package
-        uses: actions/upload-artifact@v4
         with:
-          name: Rahbar-Reassembled-Source-Package
-          path: Rahbar-Import-Bundle.zip
+          ref: main
+          fetch-depth: 0
+      - name: Reassemble uploaded parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03; do test -s "$f"; done
+          cat Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03 > /tmp/Rahbar-Import-Bundle.zip
+          unzip -t /tmp/Rahbar-Import-Bundle.zip
+      - name: Extract inner source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rahbar-source
+          unzip -q /tmp/Rahbar-Import-Bundle.zip -d /tmp/rahbar-source
+          test -f /tmp/rahbar-source/settings.gradle
+          test -d /tmp/rahbar-source/android/fleet
+          test -d /tmp/rahbar-source/android/drivers
+          test -d /tmp/rahbar-source/windows/fleet
+          test -d /tmp/rahbar-source/windows/drivers
+          cp -a /tmp/rahbar-source/. .
+      - name: Commit imported source to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android windows gradle.properties settings.gradle build.gradle Rahbar_Drivers.html Rahbar_Fleet_Universal_Modern_Fix.html .github/workflows/build-android.yml .github/workflows/build-windows.yml README_RAHBAR_FA.md README_24_Missions_Holiday_Weekday_Fix.txt
+          if git diff --cached --quiet; then echo "No source changes to commit."; else git commit -m "Import Rahbar Android and Windows source projects"; git push origin HEAD:main; fi
+  android:
+    name: Build Android APKs
+    needs: import
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify offline Persian Vosk model is packaged
+        run: |
+          test -s android/drivers/src/main/assets/model-fa/am/final.mdl
+          test -s android/drivers/src/main/assets/model-fa/graph/Gr.fst
+          test -s android/drivers/src/main/assets/model-fa/graph/HCLr.fst
+          grep -q 'vosk-android' android/drivers/build.gradle
+      - name: Build Fleet and Drivers APKs
+        run: gradle assembleFleetDebug assembleDriversDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rahbar-Android-APKs
+          path: |
+            android/fleet/build/outputs/apk/debug/*.apk
+            android/drivers/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+  windows:
+    name: Build Windows EXEs - ${{ matrix.app }}
+    needs: import
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [fleet, drivers]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        working-directory: windows/${{ matrix.app }}
+        run: npm install
+      - name: Build installer and portable EXE
+        working-directory: windows/${{ matrix.app }}
+        run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rahbar-Windows-${{ matrix.app }}
+          path: windows/${{ matrix.app }}/dist/*
           if-no-files-found: error
