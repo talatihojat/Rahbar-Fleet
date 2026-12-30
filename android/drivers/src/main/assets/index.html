@@ -544,4 +544,36 @@ button[type="reset"],button.cancel,[data-action="cancel"]{background:#e5e9ec!imp
 @media(max-width:600px){button{min-height:44px;padding:10px 12px;font-size:14px}.actions button{flex:1 1 42%;min-width:0}}
 @media(prefers-reduced-motion:reduce){button{transition:none!important}}
 </style>
+
+<style id="rahbar-driver-input-contrast-fix-2026-12-29">
+/* Improve readability of driver form fields without changing layout or branding. */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea{
+  background:#0b1b14!important;
+  color:#f0f7f2!important;
+  -webkit-text-fill-color:#f0f7f2!important;
+  border:1px solid #527263!important;
+  caret-color:#f3dda5!important;
+}
+input:not([type="checkbox"]):not([type="radio"])::placeholder,
+textarea::placeholder{
+  color:#a9bdb2!important;
+  -webkit-text-fill-color:#a9bdb2!important;
+  opacity:1!important;
+}
+select option{
+  background:#10281d!important;
+  color:#f0f7f2!important;
+}
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus{
+  background:#10281d!important;
+  border-color:#1cc895!important;
+  outline:2px solid #1cc89555!important;
+  outline-offset:1px!important;
+}
+</style>
+
 </body></html>
