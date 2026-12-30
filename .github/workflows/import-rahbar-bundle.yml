@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   import:
-    name: Import source and apply official icons
+    name: Verify current source and apply official icons
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -17,16 +17,19 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Reassemble uploaded parts
+      - name: Verify current repository source
         shell: bash
         run: |
           set -euo pipefail
-          for f in Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03; do
-            test -s "$f"
-            ls -lh "$f"
+          test -s settings.gradle || test -s settings.gradle.kts
+          for required in android/fleet android/drivers windows/fleet windows/drivers; do
+            test -d "$required"
           done
-          cat Rahbar-Import-Bundle.zip.part-01 Rahbar-Import-Bundle.zip.part-02 Rahbar-Import-Bundle.zip.part-03 > /tmp/Rahbar-Import-Bundle.zip
-          unzip -t /tmp/Rahbar-Import-Bundle.zip
+          test -s android/fleet/src/main/AndroidManifest.xml
+          test -s android/drivers/src/main/AndroidManifest.xml
+          test -s windows/fleet/package.json
+          test -s windows/drivers/package.json
+          echo "Building directly from the current main branch source."
 
       - name: Verify and extract official icon archive
         shell: bash
@@ -43,29 +46,6 @@ jobs:
             test -s "$ICON_ROOT/apps/$app/assets/icon.ico"
           done
           echo "Both official icon pairs verified."
-
-      - name: Extract bundle and detect project root
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/rahbar-source
-          unzip -q /tmp/Rahbar-Import-Bundle.zip -d /tmp/rahbar-source
-
-          SETTINGS_FILE="$(find /tmp/rahbar-source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          test -n "$SETTINGS_FILE"
-          PROJECT_ROOT="$(dirname "$SETTINGS_FILE")"
-
-          for required in android/fleet android/drivers windows/fleet windows/drivers; do
-            test -d "$PROJECT_ROOT/$required"
-          done
-
-          cp -a "$PROJECT_ROOT"/. "$GITHUB_WORKSPACE"/
-          test -s settings.gradle || test -s settings.gradle.kts
-          test -d android/fleet
-          test -d android/drivers
-          test -d windows/fleet
-          test -d windows/drivers
-          echo "Current project source imported."
 
       - name: Apply only official icons to current projects
         shell: bash
@@ -100,7 +80,7 @@ jobs:
           p.write_text(s, encoding="utf-8")
           PY
 
-            # Windows: use only the official ICO. Do not copy any app source from the icon ZIP.
+            # Windows: use only the official ICO. Do not copy app source from the icon ZIP.
             mkdir -p "windows/$app/build"
             cp "$ICON_ROOT/apps/$app/assets/icon.ico" "windows/$app/build/icon.ico"
             python3 - "$app" <<'PY'
@@ -122,15 +102,15 @@ jobs:
           echo "Official Fleet and Drivers icons applied."
           git status --short
 
-      - name: Commit imported source and icon settings
+      - name: Commit icon settings only
         shell: bash
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- . ':!.github/workflows'
+          git add -A -- android/fleet/src/main/AndroidManifest.xml android/drivers/src/main/AndroidManifest.xml android/fleet/src/main/res android/drivers/src/main/res windows/fleet/build windows/drivers/build windows/fleet/package.json windows/drivers/package.json
           if git diff --cached --quiet; then
-            echo "No source changes to commit."
+            echo "No icon changes to commit."
           else
             git commit -m "Apply official Rahbar app icons"
             git push origin HEAD:main
