@@ -1147,13 +1147,30 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigato
  }
  function parseVoice(text){
   const t=normDigits(text);
-  const all=/(?:ساعت\s*)?(?:حرکت|رفت|خروج|اعزام|برگشت|بازگشت|رسیدن|کیلومتر|کیلو\s*متر|مسافت|اضافه\s*کاری|اضافه)/g;
+  const all=/(?:ساعت\s*)?(?:حرکت|رفت|خروج|اعزام|برگشت|بازگشت|رسیدن|کیلومتر|کیلو\s*متر|مسافت|اضافه\s*کاری|اضافه|محل\s*مأموریت|محل\s*ماموریت|مقصد|مرکز|واحد(?:\s*درخواست\s*کننده)?|توضیحات|شرح)/g;
   const goSeg=segmentAfter(t,/(?:ساعت\s*)?(?:حرکت|رفت|خروج|اعزام)\s*(?:ساعت\s*)?/i,all);
   const backSeg=segmentAfter(t,/(?:ساعت\s*)?(?:برگشت|بازگشت|رسیدن)\s*(?:ساعت\s*)?/i,all);
   const kmSeg=segmentAfter(t,/(?:کیلومتر|کیلو\s*متر|مسافت)\s*(?:حدود\s*)?/i,all);
   const extraSeg=segmentAfter(t,/(?:اضافه\s*کاری|اضافه)\s*(?:به\s*مدت\s*)?/i,all);
+  const destination=segmentAfter(t,/(?:محل\s*مأموریت|محل\s*ماموریت|مقصد)\s*(?:مأموریت)?\s*/i,all);
+  const center=segmentAfter(t,/مرکز\s*/i,all);
+  const unit=segmentAfter(t,/واحد(?:\s*درخواست\s*کننده)?\s*/i,all);
+  const notes=segmentAfter(t,/(?:توضیحات|شرح)\s*/i,all);
   const go=timeFrom(goSeg),back=timeFrom(backSeg),km=spokenNumber(kmSeg),extra=spokenNumber(extraSeg);
-  return {go,back,km,extra};
+  return {go,back,km,extra,destination,center,unit,notes};
+ }
+ function voiceChoice(type,value){
+  const raw=String(value||'').trim(); if(!raw)return false;
+  const c=missionChoiceConfig(type),items=c.items||[],q=normSearch(raw);
+  if(!q)return false;
+  let hits=items.filter(x=>normSearch(x.name)===q);
+  if(!hits.length)hits=items.filter(x=>normSearch(x.name).includes(q)||q.includes(normSearch(x.name)));
+  if(hits.length===1){chooseMissionChoice(type,type==='destination'?hits[0].name:hits[0].id);return true;}
+  const input=document.getElementById(c.input);if(input){input.value=raw;filterMissionChoices(type);}
+  return false;
+ }
+ function setPendingVoiceField(id,value,label,changed){
+  const el=document.getElementById(id);if(el&&value){el.value=value;changed.push(label+' '+value);}
  }
  window.startFleetVoice=function(){
   const status=document.getElementById('fleetVoiceStatus');
@@ -1165,18 +1182,35 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigato
   const status=document.getElementById('fleetVoiceStatus'); if(status&&payload&&payload.message)status.textContent=payload.message;
  };
  window.onRahbarVoiceResult=function(payload){
-  if(activePendingVoiceEdit){const status=document.getElementById('pendingVoiceStatus');const text=String(payload&&payload.text||'').trim();if(!text){if(status)status.textContent='گفتاری تشخیص داده نشد؛ دوباره تلاش کنید.';return}const v=parseVoice(text),changed=[];if(v.go){document.getElementById('pveGo').value=v.go;changed.push('ساعت رفت '+v.go)}if(v.back){document.getElementById('pveBack').value=v.back;changed.push('ساعت برگشت '+v.back)}if(v.extra!==null&&v.extra!==undefined&&Number.isFinite(v.extra)){document.getElementById('pveExtra').value=String(v.extra);changed.push('اضافه‌کاری '+v.extra)}if(v.km!==null&&v.km!==undefined&&Number.isFinite(v.km)){document.getElementById('pveKm').value=String(v.km);changed.push('کیلومتر '+v.km)}if(status)status.textContent='متن تشخیص‌داده‌شده: «'+text+'» | '+(changed.length?'فیلدهای تکمیل‌شده: '+changed.join('، '):'مقدار قابل‌تشخیصی پیدا نشد.');return}
-  const status=document.getElementById('fleetVoiceStatus');
-  const text=String(payload&&payload.text||'').trim(); if(!text){if(status)status.textContent='گفتاری تشخیص داده نشد؛ دوباره تلاش کنید.';return}
+  const text=String(payload&&payload.text||'').trim();
+  if(!text){const status=document.getElementById(activePendingVoiceEdit?'pendingVoiceStatus':'fleetVoiceStatus');if(status)status.textContent='گفتاری تشخیص داده نشد؛ دوباره تلاش کنید.';return}
   const v=parseVoice(text),changed=[];
-  if(v.go){document.getElementById('mGo').value=v.go;changed.push('ساعت رفت '+v.go)}
-  if(v.back){document.getElementById('mBack').value=v.back;changed.push('ساعت برگشت '+v.back)}
-  if(v.extra!==null&&v.extra!==undefined&&Number.isFinite(v.extra)){document.getElementById('mExtra').value=String(v.extra);changed.push('اضافه‌کاری '+v.extra+' ساعت')}
-  if(v.km!==null&&v.km!==undefined&&Number.isFinite(v.km)){
-   if(typeof isManualMission==='function'&&isManualMission()){document.getElementById('mKm').value=String(v.km);changed.push('کیلومتر '+v.km)}
-   else changed.push('کیلومتر گفته‌شده اعمال نشد؛ در مأموریت عادی از مقصد محاسبه می‌شود');
+  if(activePendingVoiceEdit){
+   setPendingVoiceField('pveGo',v.go,'ساعت رفت',changed);
+   setPendingVoiceField('pveBack',v.back,'ساعت برگشت',changed);
+   if(v.extra!==null&&Number.isFinite(v.extra)){document.getElementById('pveExtra').value=String(v.extra);changed.push('اضافه‌کاری '+v.extra)}
+   if(v.km!==null&&Number.isFinite(v.km)){document.getElementById('pveKm').value=String(v.km);changed.push('کیلومتر '+v.km)}
+   setPendingVoiceField('pveDestination',v.destination,'محل مأموریت',changed);
+   setPendingVoiceField('pveCenter',v.center,'مرکز',changed);
+   setPendingVoiceField('pveUnit',v.unit,'واحد درخواست‌کننده',changed);
+   setPendingVoiceField('pveNotes',v.notes,'توضیحات',changed);
+   const status=document.getElementById('pendingVoiceStatus');
+   if(status)status.textContent='متن تشخیص‌داده‌شده: «'+text+'» | '+(changed.length?'فیلدهای تکمیل‌شده: '+changed.join('، '):'مقدار قابل‌تشخیصی پیدا نشد.');
+   return;
   }
-  if(status)status.textContent='متن تشخیص‌داده‌شده: «'+text+'» | '+(changed.length?'ثبت در فیلدها: '+changed.join('، '):'مقدار قابل‌تشخیصی برای فیلدها پیدا نشد؛ عبارت‌هایی مثل «ساعت حرکت هفت و نیم» بگویید.');
+  setPendingVoiceField('mGo',v.go,'ساعت رفت',changed);
+  setPendingVoiceField('mBack',v.back,'ساعت برگشت',changed);
+  if(v.extra!==null&&Number.isFinite(v.extra)){document.getElementById('mExtra').value=String(v.extra);changed.push('اضافه‌کاری '+v.extra+' ساعت')}
+  if(v.km!==null&&Number.isFinite(v.km)){
+   if(typeof isManualMission==='function'&&isManualMission()){document.getElementById('mKm').value=String(v.km);changed.push('کیلومتر '+v.km)}
+   else changed.push('کیلومتر از مقصد انتخابی محاسبه می‌شود');
+  }
+  if(v.destination){if(voiceChoice('destination',v.destination))changed.push('محل مأموریت '+v.destination);else changed.push('محل مأموریت برای انتخاب در فهرست نمایش داده شد')}
+  if(v.center){if(voiceChoice('center',v.center))changed.push('مرکز '+v.center);else changed.push('مرکز برای انتخاب در فهرست نمایش داده شد')}
+  if(v.unit){if(voiceChoice('unit',v.unit))changed.push('واحد درخواست‌کننده '+v.unit);else changed.push('واحد برای انتخاب در فهرست نمایش داده شد')}
+  setPendingVoiceField('mNotes',v.notes,'توضیحات',changed);
+  const status=document.getElementById('fleetVoiceStatus');
+  if(status)status.textContent='متن تشخیص‌داده‌شده: «'+text+'» | '+(changed.length?'ثبت در فیلدها: '+changed.join('، '):'مقدار قابل‌تشخیصی برای فیلدها پیدا نشد؛ عبارت‌ها را با نام فیلد بیان کنید.');
  };
 })();
 
