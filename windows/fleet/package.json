@@ -19,7 +19,15 @@
     },
     "files": [
       "main.cjs",
-      "index.html"
+      "preload.cjs",
+      "index.html",
+      "voice.js"
+    ],
+    "extraResources": [
+      {
+        "from": "voice",
+        "to": "voice"
+      }
     ],
     "win": {
       "target": [
